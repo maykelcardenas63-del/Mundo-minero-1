@@ -1,0 +1,1 @@
+https://raw.githubusercontent.com/TU_USUARIO/MundoMinero/main/MundoMineroHub.txt
