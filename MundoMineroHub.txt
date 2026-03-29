@@ -1,0 +1,1303 @@
+--[[
+    ╔═══════════════════════════════════════════════╗
+    ║          MUNDO MINERO HUB X v2.0              ║
+    ║          Estilo Premium Script Hub             ║
+    ║          Creado para Mundo Minero              ║
+    ╚═══════════════════════════════════════════════╝
+]]
+
+-- ===== ANTI DETECCIÓN =====
+if game.PlaceId ~= 0 then
+    -- Verificar que estamos en Mundo Minero
+    -- Cambia el ID si conoces el PlaceId exacto
+end
+
+-- ===== SERVICIOS =====
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+local VirtualUser = game:GetService("VirtualUser")
+local StarterGui = game:GetService("StarterGui")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+
+-- ===== VARIABLES PRINCIPALES =====
+local Player = Players.LocalPlayer
+local Character = Player.Character or Player.CharacterAdded:Wait()
+local Humanoid = Character:WaitForChild("Humanoid")
+local HumanoidRootPart = Character:WaitForChild("HumanoidRootPart")
+local Backpack = Player:WaitForChild("Backpack")
+local PlayerGui = Player:WaitForChild("PlayerGui")
+
+-- ===== CONFIGURACIÓN GLOBAL =====
+getgenv().MundoMineroHub = {
+    AutoMine = false,
+    AutoSell = false,
+    AutoRebirth = false,
+    AutoCollect = false,
+    AutoEquipBest = false,
+    AutoUpgrade = false,
+    SpeedHack = false,
+    InfJump = false,
+    Noclip = false,
+    ESPOres = false,
+    TpMine = false,
+    TpSell = false,
+    AntiAFK = true,
+    
+    -- Valores
+    WalkSpeed = 80,
+    JumpPower = 120,
+    MineDelay = 0.05,
+    SellDelay = 15,
+    RebirthDelay = 5,
+    
+    -- Control interno
+    _loaded = true,
+    _connections = {},
+    _loops = {},
+    _running = true,
+}
+
+local Settings = getgenv().MundoMineroHub
+
+-- ===== DESTRUIR INSTANCIA ANTERIOR =====
+if PlayerGui:FindFirstChild("MundoMineroHubX") then
+    PlayerGui:FindFirstChild("MundoMineroHubX"):Destroy()
+end
+
+-- ===== FUNCIONES UTILIDAD =====
+local function Notify(title, text, duration)
+    StarterGui:SetCore("SendNotification", {
+        Title = title or "Mundo Minero Hub",
+        Text = text or "",
+        Duration = duration or 3,
+    })
+end
+
+local function SafeCall(func, ...)
+    local success, result = pcall(func, ...)
+    if not success then
+        warn("[MundoMineroHub] Error: " .. tostring(result))
+    end
+    return success, result
+end
+
+-- Actualizar personaje al morir/respawnear
+local function UpdateCharacter()
+    Character = Player.Character or Player.CharacterAdded:Wait()
+    Humanoid = Character:WaitForChild("Humanoid")
+    HumanoidRootPart = Character:WaitForChild("HumanoidRootPart")
+    
+    if Settings.SpeedHack then
+        Humanoid.WalkSpeed = Settings.WalkSpeed
+        Humanoid.JumpPower = Settings.JumpPower
+    end
+end
+
+Player.CharacterAdded:Connect(function(char)
+    task.wait(0.5)
+    UpdateCharacter()
+end)
+
+-- Teleport seguro
+local function SafeTeleport(position)
+    if not HumanoidRootPart or not HumanoidRootPart.Parent then
+        UpdateCharacter()
+    end
+    if HumanoidRootPart and HumanoidRootPart.Parent then
+        HumanoidRootPart.CFrame = CFrame.new(position + Vector3.new(0, 3, 0))
+    end
+end
+
+-- Teleport suave con tween
+local function SmoothTeleport(position, speed)
+    speed = speed or 200
+    if not HumanoidRootPart or not HumanoidRootPart.Parent then return end
+    local distance = (HumanoidRootPart.Position - position).Magnitude
+    local tweenTime = math.max(distance / speed, 0.1)
+    local tween = TweenService:Create(
+        HumanoidRootPart,
+        TweenInfo.new(tweenTime, Enum.EasingStyle.Linear),
+        {CFrame = CFrame.new(position + Vector3.new(0, 3, 0))}
+    )
+    tween:Play()
+    tween.Completed:Wait()
+end
+
+-- ===== SISTEMA DE BÚSQUEDA INTELIGENTE =====
+local RemoteCache = {}
+
+local function FindRemote(...)
+    local names = {...}
+    for _, name in pairs(names) do
+        if RemoteCache[name] then return RemoteCache[name] end
+    end
+    
+    for _, obj in pairs(ReplicatedStorage:GetDescendants()) do
+        if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
+            for _, name in pairs(names) do
+                if obj.Name:lower():find(name:lower()) then
+                    RemoteCache[name] = obj
+                    return obj
+                end
+            end
+        end
+    end
+    
+    for _, obj in pairs(game:GetDescendants()) do
+        if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
+            for _, name in pairs(names) do
+                if obj.Name:lower():find(name:lower()) then
+                    RemoteCache[name] = obj
+                    return obj
+                end
+            end
+        end
+    end
+    
+    return nil
+end
+
+local function FindInWorkspace(...)
+    local names = {...}
+    for _, name in pairs(names) do
+        local found = Workspace:FindFirstChild(name, true)
+        if found then return found end
+    end
+    
+    for _, obj in pairs(Workspace:GetDescendants()) do
+        for _, name in pairs(names) do
+            if obj.Name:lower():find(name:lower()) then
+                return obj
+            end
+        end
+    end
+    return nil
+end
+
+local function GetPosition(obj)
+    if not obj then return nil end
+    if obj:IsA("Model") then
+        if obj.PrimaryPart then return obj.PrimaryPart.Position end
+        local part = obj:FindFirstChildWhichIsA("BasePart")
+        if part then return part.Position end
+    elseif obj:IsA("BasePart") then
+        return obj.Position
+    end
+    return nil
+end
+
+-- ===== SISTEMA DE ESCANEO DEL JUEGO =====
+local GameData = {
+    Ores = {},
+    SellAreas = {},
+    Shops = {},
+    NPCs = {},
+    Remotes = {},
+}
+
+local function ScanGame()
+    print("═══ ESCANEANDO MUNDO MINERO ═══")
+    
+    -- Escanear minerales
+    local oreKeywords = {"ore", "mineral", "rock", "piedra", "bloque", "mine", "coal",
+        "iron", "gold", "diamond", "emerald", "ruby", "carbon", "hierro", "oro",
+        "diamante", "esmeralda", "rubi", "cobre", "copper", "plata", "silver",
+        "cristal", "crystal", "roca", "stone", "mena"}
+    
+    -- Escanear zonas de venta
+    local sellKeywords = {"sell", "vend", "tienda", "shop", "store", "npc", "compra", "merchant"}
+    
+    -- Escanear todos los objetos
+    for _, obj in pairs(Workspace:GetDescendants()) do
+        local lowerName = obj.Name:lower()
+        
+        for _, keyword in pairs(oreKeywords) do
+            if lowerName:find(keyword) and (obj:IsA("BasePart") or obj:IsA("Model")) then
+                table.insert(GameData.Ores, obj)
+                break
+            end
+        end
+        
+        for _, keyword in pairs(sellKeywords) do
+            if lowerName:find(keyword) and (obj:IsA("BasePart") or obj:IsA("Model")) then
+                table.insert(GameData.SellAreas, obj)
+                break
+            end
+        end
+    end
+    
+    -- Escanear remotes
+    for _, obj in pairs(ReplicatedStorage:GetDescendants()) do
+        if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
+            table.insert(GameData.Remotes, {Name = obj.Name, Class = obj.ClassName, Path = obj:GetFullName()})
+        end
+    end
+    
+    print("[Scan] Minerales encontrados: " .. #GameData.Ores)
+    print("[Scan] Zonas de venta: " .. #GameData.SellAreas)
+    print("[Scan] Remotes: " .. #GameData.Remotes)
+    print("═══ ESCANEO COMPLETADO ═══")
+end
+
+-- ===== MÓDULO: AUTO MINE =====
+local function GetClosestOre()
+    local closest = nil
+    local closestDist = math.huge
+    
+    -- Buscar contenedores de minerales
+    local containers = {}
+    for _, name in pairs({"Ores", "Minerales", "Minas", "Rocks", "Mine", "Bloques", "Map", "Mapa"}) do
+        local c = Workspace:FindFirstChild(name)
+        if c then table.insert(containers, c) end
+    end
+    
+    local function CheckOre(ore)
+        if not ore or not ore.Parent then return end
+        local pos = GetPosition(ore)
+        if not pos then return end
+        if not HumanoidRootPart or not HumanoidRootPart.Parent then return end
+        
+        local dist = (HumanoidRootPart.Position - pos).Magnitude
+        if dist < closestDist then
+            closestDist = dist
+            closest = ore
+        end
+    end
+    
+    -- Buscar en contenedores
+    for _, container in pairs(containers) do
+        for _, ore in pairs(container:GetDescendants()) do
+            if ore:IsA("BasePart") or ore:IsA("Model") then
+                CheckOre(ore)
+            end
+        end
+    end
+    
+    -- Si no encontró, buscar en GameData
+    if not closest then
+        for _, ore in pairs(GameData.Ores) do
+            if ore and ore.Parent then
+                CheckOre(ore)
+            end
+        end
+    end
+    
+    return closest, closestDist
+end
+
+local function InteractWithOre(ore)
+    if not ore or not ore.Parent then return false end
+    
+    -- ClickDetector
+    local click = ore:FindFirstChildWhichIsA("ClickDetector", true)
+    if click then
+        fireclickdetector(click)
+        return true
+    end
+    
+    -- ProximityPrompt
+    local prompt = ore:FindFirstChildWhichIsA("ProximityPrompt", true)
+    if prompt then
+        fireproximityprompt(prompt)
+        return true
+    end
+    
+    -- TouchInterest (tocar)
+    local touch = ore:FindFirstChildWhichIsA("TouchTransmitter", true)
+    if touch then
+        local part = touch.Parent
+        if part and part:IsA("BasePart") then
+            firetouchinterest(HumanoidRootPart, part, 0)
+            task.wait()
+            firetouchinterest(HumanoidRootPart, part, 1)
+            return true
+        end
+    end
+    
+    -- Remotes de minado
+    local mineRemote = FindRemote("Mine", "Minar", "Hit", "Dig", "Break", 
+        "Romper", "Picar", "Excavar", "Destroy", "Damage", "Attack")
+    if mineRemote then
+        if mineRemote:IsA("RemoteEvent") then
+            mineRemote:FireServer(ore)
+            mineRemote:FireServer(ore, "Mine")
+            mineRemote:FireServer(ore.Name)
+        elseif mineRemote:IsA("RemoteFunction") then
+            pcall(function() mineRemote:InvokeServer(ore) end)
+        end
+        return true
+    end
+    
+    -- Usar herramienta
+    local tool = Character:FindFirstChildWhichIsA("Tool")
+    if tool then
+        tool:Activate()
+        return true
+    end
+    
+    return false
+end
+
+local function AutoMineLoop()
+    while Settings._running and Settings.AutoMine do
+        SafeCall(function()
+            local ore, dist = GetClosestOre()
+            
+            if ore then
+                local pos = GetPosition(ore)
+                if pos then
+                    if dist > 15 then
+                        SafeTeleport(pos)
+                        task.wait(0.1)
+                    end
+                    
+                    -- Intentar minar múltiples veces
+                    for i = 1, 5 do
+                        if not ore or not ore.Parent then break end
+                        InteractWithOre(ore)
+                        task.wait(Settings.MineDelay)
+                    end
+                end
+            else
+                task.wait(1)
+            end
+        end)
+        task.wait(Settings.MineDelay)
+    end
+end
+
+-- ===== MÓDULO: AUTO SELL =====
+local function SellItems()
+    -- Remote de venta
+    local sellRemote = FindRemote("Sell", "Vender", "SellAll", "VenderTodo", 
+        "SellOres", "VenderMinerales", "Exchange", "Trade")
+    
+    if sellRemote then
+        if sellRemote:IsA("RemoteEvent") then
+            sellRemote:FireServer()
+            sellRemote:FireServer("All")
+            sellRemote:FireServer("SellAll")
+        elseif sellRemote:IsA("RemoteFunction") then
+            pcall(function() sellRemote:InvokeServer() end)
+            pcall(function() sellRemote:InvokeServer("All") end)
+        end
+    end
+    
+    -- Ir a zona de venta
+    local sellArea = FindInWorkspace("Sell", "Vender", "Venta", "Tienda", 
+        "Shop", "SellPart", "SellArea", "SellZone", "Vendedor")
+    
+    if sellArea then
+        local pos = GetPosition(sellArea)
+        if pos then
+            local savedPos = HumanoidRootPart.CFrame
+            SafeTeleport(pos)
+            task.wait(1)
+            
+            -- Interactuar con zona de venta
+            local click = sellArea:FindFirstChildWhichIsA("ClickDetector", true)
+            if click then fireclickdetector(click) end
+            
+            local prompt = sellArea:FindFirstChildWhichIsA("ProximityPrompt", true)
+            if prompt then fireproximityprompt(prompt) end
+            
+            -- Tocar la zona
+            if sellArea:IsA("BasePart") then
+                firetouchinterest(HumanoidRootPart, sellArea, 0)
+                task.wait(0.5)
+                firetouchinterest(HumanoidRootPart, sellArea, 1)
+            end
+            
+            task.wait(0.5)
+            -- Volver a posición anterior
+            if Settings.AutoMine then
+                HumanoidRootPart.CFrame = savedPos
+            end
+        end
+    end
+end
+
+local function AutoSellLoop()
+    while Settings._running and Settings.AutoSell do
+        SafeCall(SellItems)
+        task.wait(Settings.SellDelay)
+    end
+end
+
+-- ===== MÓDULO: AUTO REBIRTH =====
+local function DoRebirth()
+    local rebirthRemote = FindRemote("Rebirth", "Renacer", "Prestige", 
+        "Reset", "Reborn", "Ascend", "Evolve", "Rankup", "RankUp")
+    
+    if rebirthRemote then
+        if rebirthRemote:IsA("RemoteEvent") then
+            rebirthRemote:FireServer()
+            rebirthRemote:FireServer("Rebirth")
+            rebirthRemote:FireServer(true)
+        elseif rebirthRemote:IsA("RemoteFunction") then
+            pcall(function() rebirthRemote:InvokeServer() end)
+        end
+    end
+    
+    -- Buscar botón de rebirth en la GUI
+    for _, gui in pairs(PlayerGui:GetDescendants()) do
+        if gui:IsA("TextButton") and gui.Name:lower():find("rebirth") then
+            -- Simular click
+            if gui.Visible and gui.Active then
+                pcall(function()
+                    for _, conn in pairs(getconnections(gui.MouseButton1Click)) do
+                        conn:Fire()
+                    end
+                end)
+            end
+        end
+    end
+end
+
+local function AutoRebirthLoop()
+    while Settings._running and Settings.AutoRebirth do
+        SafeCall(DoRebirth)
+        task.wait(Settings.RebirthDelay)
+    end
+end
+
+-- ===== MÓDULO: AUTO COLLECT =====
+local function AutoCollectLoop()
+    while Settings._running and Settings.AutoCollect do
+        SafeCall(function()
+            local collectContainers = {}
+            for _, name in pairs({"Drops", "Items", "Collectibles", "Coins", 
+                "Monedas", "Gemas", "Gems", "Pickups", "Loot"}) do
+                local c = Workspace:FindFirstChild(name, true)
+                if c then table.insert(collectContainers, c) end
+            end
+            
+            for _, container in pairs(collectContainers) do
+                for _, item in pairs(container:GetChildren()) do
+                    if item:IsA("BasePart") and HumanoidRootPart and HumanoidRootPart.Parent then
+                        pcall(function()
+                            firetouchinterest(HumanoidRootPart, item, 0)
+                            task.wait()
+                            firetouchinterest(HumanoidRootPart, item, 1)
+                        end)
+                    end
+                end
+            end
+        end)
+        task.wait(0.3)
+    end
+end
+
+-- ===== MÓDULO: AUTO EQUIP MEJOR HERRAMIENTA =====
+local function AutoEquipBestLoop()
+    while Settings._running and Settings.AutoEquipBest do
+        SafeCall(function()
+            local equipRemote = FindRemote("Equip", "Equipar", "SelectTool", 
+                "SelectPickaxe", "EquipBest", "EquipPickaxe")
+            
+            if equipRemote then
+                if equipRemote:IsA("RemoteEvent") then
+                    equipRemote:FireServer("Best")
+                    equipRemote:FireServer()
+                end
+            end
+            
+            -- Equipar herramienta del backpack
+            local bestTool = nil
+            local bestValue = 0
+            
+            for _, tool in pairs(Backpack:GetChildren()) do
+                if tool:IsA("Tool") then
+                    -- Intentar determinar el valor de la herramienta
+                    local value = tool:FindFirstChild("Power") or tool:FindFirstChild("Damage") or
+                                  tool:FindFirstChild("MiningPower") or tool:FindFirstChild("Level")
+                    if value and value:IsA("ValueBase") then
+                        if value.Value > bestValue then
+                            bestValue = value.Value
+                            bestTool = tool
+                        end
+                    elseif not bestTool then
+                        bestTool = tool
+                    end
+                end
+            end
+            
+            if bestTool and not Character:FindFirstChildWhichIsA("Tool") then
+                Humanoid:EquipTool(bestTool)
+            end
+        end)
+        task.wait(2)
+    end
+end
+
+-- ===== MÓDULO: AUTO UPGRADE =====
+local function AutoUpgradeLoop()
+    while Settings._running and Settings.AutoUpgrade do
+        SafeCall(function()
+            local upgradeRemote = FindRemote("Upgrade", "Mejorar", "LevelUp", 
+                "Enhance", "Evolve", "UpgradePickaxe", "UpgradeTool")
+            
+            if upgradeRemote then
+                if upgradeRemote:IsA("RemoteEvent") then
+                    upgradeRemote:FireServer()
+                    upgradeRemote:FireServer("Pickaxe")
+                    upgradeRemote:FireServer("Backpack")
+                    upgradeRemote:FireServer("Tool")
+                elseif upgradeRemote:IsA("RemoteFunction") then
+                    pcall(function() upgradeRemote:InvokeServer() end)
+                end
+            end
+        end)
+        task.wait(3)
+    end
+end
+
+-- ===== MÓDULO: NOCLIP =====
+local noclipConnection = nil
+local function ToggleNoclip(enabled)
+    if noclipConnection then
+        noclipConnection:Disconnect()
+        noclipConnection = nil
+    end
+    
+    if enabled then
+        noclipConnection = RunService.Stepped:Connect(function()
+            if Character and Character.Parent then
+                for _, part in pairs(Character:GetDescendants()) do
+                    if part:IsA("BasePart") then
+                        part.CanCollide = false
+                    end
+                end
+            end
+        end)
+    end
+end
+
+-- ===== MÓDULO: INFINITE JUMP =====
+local infJumpConnection = nil
+local function ToggleInfJump(enabled)
+    if infJumpConnection then
+        infJumpConnection:Disconnect()
+        infJumpConnection = nil
+    end
+    
+    if enabled then
+        infJumpConnection = UserInputService.JumpRequest:Connect(function()
+            if Humanoid and Humanoid.Parent then
+                Humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+            end
+        end)
+    end
+end
+
+-- ===== MÓDULO: ESP MINERALES =====
+local espObjects = {}
+
+local function ClearESP()
+    for _, esp in pairs(espObjects) do
+        if esp and esp.Parent then esp:Destroy() end
+    end
+    espObjects = {}
+end
+
+local function CreateESP(obj, color, text)
+    local pos = GetPosition(obj)
+    if not pos then return end
+    
+    local billboard = Instance.new("BillboardGui")
+    billboard.Name = "OreESP"
+    billboard.Size = UDim2.new(0, 100, 0, 40)
+    billboard.StudsOffset = Vector3.new(0, 3, 0)
+    billboard.AlwaysOnTop = true
+    billboard.Adornee = obj:IsA("Model") and (obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")) or obj
+    billboard.Parent = obj
+    
+    local textLabel = Instance.new("TextLabel")
+    textLabel.Size = UDim2.new(1, 0, 1, 0)
+    textLabel.BackgroundTransparency = 0.5
+    textLabel.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+    textLabel.TextColor3 = color or Color3.fromRGB(255, 255, 0)
+    textLabel.Text = text or obj.Name
+    textLabel.TextSize = 12
+    textLabel.Font = Enum.Font.GothamBold
+    textLabel.TextScaled = true
+    textLabel.Parent = billboard
+    
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 4)
+    corner.Parent = textLabel
+    
+    -- Highlight
+    local highlight = Instance.new("Highlight")
+    highlight.Name = "OreHighlight"
+    highlight.FillColor = color or Color3.fromRGB(255, 255, 0)
+    highlight.FillTransparency = 0.7
+    highlight.OutlineColor = color or Color3.fromRGB(255, 255, 0)
+    highlight.OutlineTransparency = 0.3
+    highlight.Parent = obj
+    
+    table.insert(espObjects, billboard)
+    table.insert(espObjects, highlight)
+end
+
+local function ToggleESP(enabled)
+    ClearESP()
+    
+    if enabled then
+        for _, ore in pairs(GameData.Ores) do
+            if ore and ore.Parent then
+                SafeCall(CreateESP, ore, Color3.fromRGB(255, 200, 0), "⛏ " .. ore.Name)
+            end
+        end
+        
+        for _, sell in pairs(GameData.SellAreas) do
+            if sell and sell.Parent then
+                SafeCall(CreateESP, sell, Color3.fromRGB(0, 255, 0), "💰 " .. sell.Name)
+            end
+        end
+    end
+end
+
+-- ===== INTERFAZ PREMIUM =====
+local function CreatePremiumGUI()
+    local ScreenGui = Instance.new("ScreenGui")
+    ScreenGui.Name = "MundoMineroHubX"
+    ScreenGui.ResetOnSpawn = false
+    ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    ScreenGui.Parent = PlayerGui
+
+    -- ===== COLORES DEL TEMA =====
+    local Theme = {
+        Background = Color3.fromRGB(18, 18, 28),
+        Secondary = Color3.fromRGB(28, 28, 42),
+        Accent = Color3.fromRGB(255, 165, 0),      -- Naranja minero
+        AccentDark = Color3.fromRGB(200, 120, 0),
+        Text = Color3.fromRGB(255, 255, 255),
+        TextDim = Color3.fromRGB(160, 160, 180),
+        Green = Color3.fromRGB(0, 200, 80),
+        Red = Color3.fromRGB(220, 50, 50),
+        Blue = Color3.fromRGB(50, 130, 255),
+        Purple = Color3.fromRGB(150, 50, 255),
+        Border = Color3.fromRGB(45, 45, 65),
+    }
+
+    -- ===== MAIN FRAME =====
+    local MainFrame = Instance.new("Frame")
+    MainFrame.Name = "Main"
+    MainFrame.Size = UDim2.new(0, 420, 0, 520)
+    MainFrame.Position = UDim2.new(0.5, -210, 0.5, -260)
+    MainFrame.BackgroundColor3 = Theme.Background
+    MainFrame.BorderSizePixel = 0
+    MainFrame.Active = true
+    MainFrame.Draggable = true
+    MainFrame.ClipsDescendants = true
+    MainFrame.Parent = ScreenGui
+
+    local mainCorner = Instance.new("UICorner")
+    mainCorner.CornerRadius = UDim.new(0, 12)
+    mainCorner.Parent = MainFrame
+
+    local mainStroke = Instance.new("UIStroke")
+    mainStroke.Color = Theme.Accent
+    mainStroke.Thickness = 2
+    mainStroke.Transparency = 0.3
+    mainStroke.Parent = MainFrame
+
+    -- Shadow
+    local shadow = Instance.new("ImageLabel")
+    shadow.Name = "Shadow"
+    shadow.Size = UDim2.new(1, 30, 1, 30)
+    shadow.Position = UDim2.new(0, -15, 0, -15)
+    shadow.BackgroundTransparency = 1
+    shadow.Image = "rbxassetid://5554236805"
+    shadow.ImageColor3 = Color3.fromRGB(0, 0, 0)
+    shadow.ImageTransparency = 0.5
+    shadow.ScaleType = Enum.ScaleType.Slice
+    shadow.SliceCenter = Rect.new(23, 23, 277, 277)
+    shadow.ZIndex = -1
+    shadow.Parent = MainFrame
+
+    -- ===== HEADER =====
+    local Header = Instance.new("Frame")
+    Header.Size = UDim2.new(1, 0, 0, 55)
+    Header.BackgroundColor3 = Theme.Secondary
+    Header.BorderSizePixel = 0
+    Header.Parent = MainFrame
+
+    local headerCorner = Instance.new("UICorner")
+    headerCorner.CornerRadius = UDim.new(0, 12)
+    headerCorner.Parent = Header
+
+    -- Fix esquinas inferiores del header
+    local headerFix = Instance.new("Frame")
+    headerFix.Size = UDim2.new(1, 0, 0, 15)
+    headerFix.Position = UDim2.new(0, 0, 1, -15)
+    headerFix.BackgroundColor3 = Theme.Secondary
+    headerFix.BorderSizePixel = 0
+    headerFix.Parent = Header
+
+    -- Línea de acento
+    local accentLine = Instance.new("Frame")
+    accentLine.Size = UDim2.new(1, 0, 0, 2)
+    accentLine.Position = UDim2.new(0, 0, 1, 0)
+    accentLine.BackgroundColor3 = Theme.Accent
+    accentLine.BorderSizePixel = 0
+    accentLine.Parent = Header
+
+    -- Icono
+    local icon = Instance.new("TextLabel")
+    icon.Size = UDim2.new(0, 40, 0, 40)
+    icon.Position = UDim2.new(0, 12, 0.5, -20)
+    icon.BackgroundTransparency = 1
+    icon.Text = "⛏"
+    icon.TextSize = 28
+    icon.Font = Enum.Font.GothamBold
+    icon.Parent = Header
+
+    -- Título
+    local titleLabel = Instance.new("TextLabel")
+    titleLabel.Size = UDim2.new(0, 250, 0, 25)
+    titleLabel.Position = UDim2.new(0, 52, 0, 8)
+    titleLabel.BackgroundTransparency = 1
+    titleLabel.Text = "MUNDO MINERO HUB X"
+    titleLabel.TextColor3 = Theme.Accent
+    titleLabel.TextSize = 17
+    titleLabel.Font = Enum.Font.GothamBold
+    titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+    titleLabel.Parent = Header
+
+    local subtitleLabel = Instance.new("TextLabel")
+    subtitleLabel.Size = UDim2.new(0, 250, 0, 15)
+    subtitleLabel.Position = UDim2.new(0, 52, 0, 33)
+    subtitleLabel.BackgroundTransparency = 1
+    subtitleLabel.Text = "v2.0 Premium | by Script Hub"
+    subtitleLabel.TextColor3 = Theme.TextDim
+    subtitleLabel.TextSize = 11
+    subtitleLabel.Font = Enum.Font.Gotham
+    subtitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+    subtitleLabel.Parent = Header
+
+    -- Botones de control (minimizar/cerrar)
+    local closeBtn = Instance.new("TextButton")
+    closeBtn.Size = UDim2.new(0, 28, 0, 28)
+    closeBtn.Position = UDim2.new(1, -38, 0.5, -14)
+    closeBtn.BackgroundColor3 = Theme.Red
+    closeBtn.Text = "✕"
+    closeBtn.TextColor3 = Theme.Text
+    closeBtn.TextSize = 14
+    closeBtn.Font = Enum.Font.GothamBold
+    closeBtn.BorderSizePixel = 0
+    closeBtn.Parent = Header
+
+    local closeBtnCorner = Instance.new("UICorner")
+    closeBtnCorner.CornerRadius = UDim.new(0, 6)
+    closeBtnCorner.Parent = closeBtn
+
+    local minimizeBtn = Instance.new("TextButton")
+    minimizeBtn.Size = UDim2.new(0, 28, 0, 28)
+    minimizeBtn.Position = UDim2.new(1, -72, 0.5, -14)
+    minimizeBtn.BackgroundColor3 = Theme.Accent
+    minimizeBtn.Text = "─"
+    minimizeBtn.TextColor3 = Theme.Text
+    minimizeBtn.TextSize = 14
+    minimizeBtn.Font = Enum.Font.GothamBold
+    minimizeBtn.BorderSizePixel = 0
+    minimizeBtn.Parent = Header
+
+    local minBtnCorner = Instance.new("UICorner")
+    minBtnCorner.CornerRadius = UDim.new(0, 6)
+    minBtnCorner.Parent = minimizeBtn
+
+    -- ===== TAB SYSTEM =====
+    local TabBar = Instance.new("Frame")
+    TabBar.Size = UDim2.new(1, 0, 0, 35)
+    TabBar.Position = UDim2.new(0, 0, 0, 57)
+    TabBar.BackgroundColor3 = Theme.Secondary
+    TabBar.BorderSizePixel = 0
+    TabBar.Parent = MainFrame
+
+    local tabLayout = Instance.new("UIListLayout")
+    tabLayout.FillDirection = Enum.FillDirection.Horizontal
+    tabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    tabLayout.Padding = UDim.new(0, 5)
+    tabLayout.Parent = TabBar
+
+    local tabPadding = Instance.new("UIPadding")
+    tabPadding.PaddingTop = UDim.new(0, 4)
+    tabPadding.PaddingLeft = UDim.new(0, 5)
+    tabPadding.Parent = TabBar
+
+    -- Content Frame
+    local ContentFrame = Instance.new("ScrollingFrame")
+    ContentFrame.Size = UDim2.new(1, -20, 1, -105)
+    ContentFrame.Position = UDim2.new(0, 10, 0, 95)
+    ContentFrame.BackgroundTransparency = 1
+    ContentFrame.BorderSizePixel = 0
+    ContentFrame.ScrollBarThickness = 4
+    ContentFrame.ScrollBarImageColor3 = Theme.Accent
+    ContentFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
+    ContentFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
+    ContentFrame.Parent = MainFrame
+
+    local contentLayout = Instance.new("UIListLayout")
+    contentLayout.Padding = UDim.new(0, 8)
+    contentLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    contentLayout.Parent = ContentFrame
+
+    -- ===== FUNCIONES DE CREACIÓN DE ELEMENTOS =====
+    local Tabs = {}
+    local TabContents = {}
+    local CurrentTab = nil
+
+    local function CreateTab(name, emoji)
+        local tabBtn = Instance.new("TextButton")
+        tabBtn.Size = UDim2.new(0, 90, 0, 27)
+        tabBtn.BackgroundColor3 = Theme.Background
+        tabBtn.Text = emoji .. " " .. name
+        tabBtn.TextColor3 = Theme.TextDim
+        tabBtn.TextSize = 11
+        tabBtn.Font = Enum.Font.GothamBold
+        tabBtn.BorderSizePixel = 0
+        tabBtn.Parent = TabBar
+
+        local tabCorner = Instance.new("UICorner")
+        tabCorner.CornerRadius = UDim.new(0, 6)
+        tabCorner.Parent = tabBtn
+
+        local tabContent = Instance.new("Frame")
+        tabContent.Name = name
+        tabContent.Size = UDim2.new(1, 0, 0, 0)
+        tabContent.BackgroundTransparency = 1
+        tabContent.AutomaticSize = Enum.AutomaticSize.Y
+        tabContent.Visible = false
+        tabContent.Parent = ContentFrame
+
+        local tabContentLayout = Instance.new("UIListLayout")
+        tabContentLayout.Padding = UDim.new(0, 8)
+        tabContentLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+        tabContentLayout.Parent = tabContent
+
+        Tabs[name] = tabBtn
+        TabContents[name] = tabContent
+
+        tabBtn.MouseButton1Click:Connect(function()
+            for tName, tBtn in pairs(Tabs) do
+                tBtn.BackgroundColor3 = Theme.Background
+                tBtn.TextColor3 = Theme.TextDim
+                TabContents[tName].Visible = false
+            end
+            tabBtn.BackgroundColor3 = Theme.Accent
+            tabBtn.TextColor3 = Theme.Background
+            tabContent.Visible = true
+            CurrentTab = name
+        end)
+
+        return tabContent
+    end
+
+    local function CreateToggle(parent, name, emoji, default, callback)
+        local toggleFrame = Instance.new("Frame")
+        toggleFrame.Size = UDim2.new(1, -10, 0, 42)
+        toggleFrame.BackgroundColor3 = Theme.Secondary
+        toggleFrame.BorderSizePixel = 0
+        toggleFrame.Parent = parent
+
+        local tCorner = Instance.new("UICorner")
+        tCorner.CornerRadius = UDim.new(0, 8)
+        tCorner.Parent = toggleFrame
+
+        local label = Instance.new("TextLabel")
+        label.Size = UDim2.new(0.7, 0, 1, 0)
+        label.Position = UDim2.new(0, 12, 0, 0)
+        label.BackgroundTransparency = 1
+        label.Text = emoji .. "  " .. name
+        label.TextColor3 = Theme.Text
+        label.TextSize = 13
+        label.Font = Enum.Font.Gotham
+        label.TextXAlignment = Enum.TextXAlignment.Left
+        label.Parent = toggleFrame
+
+        -- Toggle switch
+        local switchBg = Instance.new("Frame")
+        switchBg.Size = UDim2.new(0, 48, 0, 24)
+        switchBg.Position = UDim2.new(1, -60, 0.5, -12)
+        switchBg.BackgroundColor3 = default and Theme.Green or Color3.fromRGB(60, 60, 80)
+        switchBg.BorderSizePixel = 0
+        switchBg.Parent = toggleFrame
+
+        local switchCorner = Instance.new("UICorner")
+        switchCorner.CornerRadius = UDim.new(1, 0)
+        switchCorner.Parent = switchBg
+
+        local switchCircle = Instance.new("Frame")
+        switchCircle.Size = UDim2.new(0, 20, 0, 20)
+        switchCircle.Position = default and UDim2.new(1, -22, 0.5, -10) or UDim2.new(0, 2, 0.5, -10)
+        switchCircle.BackgroundColor3 = Theme.Text
+        switchCircle.BorderSizePixel = 0
+        switchCircle.Parent = switchBg
+
+        local circleCorner = Instance.new("UICorner")
+        circleCorner.CornerRadius = UDim.new(1, 0)
+        circleCorner.Parent = switchCircle
+
+        local enabled = default
+        local switchButton = Instance.new("TextButton")
+        switchButton.Size = UDim2.new(1, 0, 1, 0)
+        switchButton.BackgroundTransparency = 1
+        switchButton.Text = ""
+        switchButton.Parent = toggleFrame
+
+        switchButton.MouseButton1Click:Connect(function()
+            enabled = not enabled
+            
+            local targetPos = enabled and UDim2.new(1, -22, 0.5, -10) or UDim2.new(0, 2, 0.5, -10)
+            local targetColor = enabled and Theme.Green or Color3.fromRGB(60, 60, 80)
+            
+            TweenService:Create(switchCircle, TweenInfo.new(0.2), {Position = targetPos}):Play()
+            TweenService:Create(switchBg, TweenInfo.new(0.2), {BackgroundColor3 = targetColor}):Play()
+            
+            callback(enabled)
+        end)
+
+        return toggleFrame
+    end
+
+    local function CreateButton(parent, name, emoji, color, callback)
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(1, -10, 0, 38)
+        btn.BackgroundColor3 = color or Theme.Accent
+        btn.Text = emoji .. "  " .. name
+        btn.TextColor3 = Theme.Text
+        btn.TextSize = 13
+        btn.Font = Enum.Font.GothamBold
+        btn.BorderSizePixel = 0
+        btn.Parent = parent
+
+        local btnCorner = Instance.new("UICorner")
+        btnCorner.CornerRadius = UDim.new(0, 8)
+        btnCorner.Parent = btn
+
+        btn.MouseButton1Click:Connect(function()
+            -- Efecto de click
+            local originalColor = btn.BackgroundColor3
+            btn.BackgroundColor3 = Theme.Text
+            task.wait(0.1)
+            btn.BackgroundColor3 = originalColor
+            callback()
+        end)
+
+        return btn
+    end
+
+    local function CreateSeparator(parent, text)
+        local sepFrame = Instance.new("Frame")
+        sepFrame.Size = UDim2.new(1, -10, 0, 22)
+        sepFrame.BackgroundTransparency = 1
+        sepFrame.Parent = parent
+
+        local sepLabel = Instance.new("TextLabel")
+        sepLabel.Size = UDim2.new(1, 0, 1, 0)
+        sepLabel.BackgroundTransparency = 1
+        sepLabel.Text = "── " .. text .. " ──"
+        sepLabel.TextColor3 = Theme.Accent
+        sepLabel.TextSize = 11
+        sepLabel.Font = Enum.Font.GothamBold
+        sepLabel.Parent = sepFrame
+
+        return sepFrame
+    end
+
+    -- ===== CREAR TABS Y CONTENIDO =====
+
+    -- TAB 1: FARMING
+    local farmTab = CreateTab("Farm", "⛏")
+    CreateSeparator(farmTab, "AUTOMATIZACIÓN")
+    CreateToggle(farmTab, "Auto Mine", "⛏️", Settings.AutoMine, function(v)
+        Settings.AutoMine = v
+        if v then task.spawn(AutoMineLoop) end
+        Notify("Auto Mine", v and "Activado ✅" or "Desactivado ❌")
+    end)
+    CreateToggle(farmTab, "Auto Sell", "💰", Settings.AutoSell, function(v)
+        Settings.AutoSell = v
+        if v then task.spawn(AutoSellLoop) end
+        Notify("Auto Sell", v and "Activado ✅" or "Desactivado ❌")
+    end)
+    CreateToggle(farmTab, "Auto Rebirth", "🔄", Settings.AutoRebirth, function(v)
+        Settings.AutoRebirth = v
+        if v then task.spawn(AutoRebirthLoop) end
+        Notify("Auto Rebirth", v and "Activado ✅" or "Desactivado ❌")
+    end)
+    CreateToggle(farmTab, "Auto Collect Drops", "🎁", Settings.AutoCollect, function(v)
+        Settings.AutoCollect = v
+        if v then task.spawn(AutoCollectLoop) end
+        Notify("Auto Collect", v and "Activado ✅" or "Desactivado ❌")
+    end)
+    CreateToggle(farmTab, "Auto Equip Best", "🔧", Settings.AutoEquipBest, function(v)
+        Settings.AutoEquipBest = v
+        if v then task.spawn(AutoEquipBestLoop) end
+        Notify("Auto Equip", v and "Activado ✅" or "Desactivado ❌")
+    end)
+    CreateToggle(farmTab, "Auto Upgrade", "⬆️", Settings.AutoUpgrade, function(v)
+        Settings.AutoUpgrade = v
+        if v then task.spawn(AutoUpgradeLoop) end
+        Notify("Auto Upgrade", v and "Activado ✅" or "Desactivado ❌")
+    end)
+
+    -- TAB 2: PLAYER
+    local playerTab = CreateTab("Player", "🏃")
+    CreateSeparator(playerTab, "MOVIMIENTO")
+    CreateToggle(playerTab, "Speed Hack", "🏃", Settings.SpeedHack, function(v)
+        Settings.SpeedHack = v
+        if v then
+            Humanoid.WalkSpeed = Settings.WalkSpeed
+            Humanoid.JumpPower = Settings.JumpPower
+        else
+            Humanoid.WalkSpeed = 16
+            Humanoid.JumpPower = 50
+        end
+        Notify("Speed Hack", v and "Activado ✅" or "Desactivado ❌")
+    end)
+    CreateToggle(playerTab, "Infinite Jump", "🦘", Settings.InfJump, function(v)
+        Settings.InfJump = v
+        ToggleInfJump(v)
+        Notify("Inf Jump", v and "Activado ✅" or "Desactivado ❌")
+    end)
+    CreateToggle(playerTab, "Noclip", "👻", Settings.Noclip, function(v)
+        Settings.Noclip = v
+        ToggleNoclip(v)
+        Notify("Noclip", v and "Activado ✅" or "Desactivado ❌")
+    end)
+
+    CreateSeparator(playerTab, "TELEPORT")
+    CreateButton(playerTab, "TP a Mina", "⛏️", Theme.Blue, function()
+        local mine = FindInWorkspace("Mine", "Mina", "MineArea", "Ores", "Minerales")
+        if mine then
+            SafeTeleport(GetPosition(mine))
+            Notify("Teleport", "Teleportado a la mina ✅")
+        else
+            Notify("Error", "No se encontró la mina ❌")
+        end
+    end)
+    CreateButton(playerTab, "TP a Tienda", "🏪", Theme.Green, function()
+        local shop = FindInWorkspace("Sell", "Vender", "Tienda", "Shop", "Store")
+        if shop then
+            SafeTeleport(GetPosition(shop))
+            Notify("Teleport", "Teleportado a la tienda ✅")
+        else
+            Notify("Error", "No se encontró la tienda ❌")
+        end
+    end)
+    CreateButton(playerTab, "TP al Spawn", "🏠", Theme.Purple, function()
+        local spawn = Workspace:FindFirstChild("SpawnLocation") or FindInWorkspace("Spawn", "Inicio", "Start")
+        if spawn then
+            SafeTeleport(GetPosition(spawn))
+        else
+            SafeTeleport(Vector3.new(0, 50, 0))
+        end
+        Notify("Teleport", "Teleportado al spawn ✅")
+    end)
+
+    -- TAB 3: VISUAL
+    local visualTab = CreateTab("Visual", "👁")
+    CreateSeparator(visualTab, "ESP & VISUAL")
+    CreateToggle(visualTab, "ESP Minerales", "💎", Settings.ESPOres, function(v)
+        Settings.ESPOres = v
+        ToggleESP(v)
+        Notify("ESP", v and "Activado ✅" or "Desactivado ❌")
+    end)
+    CreateButton(visualTab, "Fullbright", "☀️", Theme.Accent, function()
+        local lighting = game:GetService("Lighting")
+        lighting.Brightness = 2
+        lighting.ClockTime = 14
+        lighting.FogEnd = 100000
+        lighting.GlobalShadows = false
+        lighting.Ambient = Color3.fromRGB(178, 178, 178)
+        Notify("Fullbright", "Iluminación máxima activada ☀️")
+    end)
+    CreateButton(visualTab, "Quitar Niebla", "🌫️", Theme.Blue, function()
+        game:GetService("Lighting").FogEnd = 999999
+        for _, v in pairs(game:GetService("Lighting"):GetDescendants()) do
+            if v:IsA("Atmosphere") then v.Density = 0 end
+        end
+        Notify("Niebla", "Niebla eliminada ✅")
+    end)
+
+    -- TAB 4: MISC
+    local miscTab = CreateTab("Misc", "⚙")
+    CreateSeparator(miscTab, "UTILIDADES")
+    CreateToggle(miscTab, "Anti AFK", "🛡️", Settings.AntiAFK, function(v)
+        Settings.AntiAFK = v
+        Notify("Anti AFK", v and "Activado ✅" or "Desactivado ❌")
+    end)
+    CreateButton(miscTab, "Rejoin Server", "🔁", Theme.Blue, function()
+        Notify("Rejoin", "Reconectando...")
+        task.wait(1)
+        TeleportService:Teleport(game.PlaceId, Player)
+    end)
+    CreateButton(miscTab, "Server Hop", "🌐", Theme.Purple, function()
+        Notify("Server Hop", "Buscando servidor...")
+        local servers = HttpService:JSONDecode(
+            game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100")
+        )
+        for _, server in pairs(servers.data) do
+            if server.id ~= game.JobId and server.playing < server.maxPlayers then
+                TeleportService:TeleportToPlaceInstance(game.PlaceId, server.id, Player)
+                return
+            end
+        end
+        Notify("Error", "No se encontró otro servidor")
+    end)
+
+    CreateSeparator(miscTab, "DEBUG")
+    CreateButton(miscTab, "Scan Game", "🔍", Color3.fromRGB(80, 80, 100), function()
+        ScanGame()
+        Notify("Scan", "Revisa la consola F9 📋")
+    end)
+    CreateButton(miscTab, "Listar Remotes", "📡", Color3.fromRGB(80, 80, 100), function()
+        print("\n═══ REMOTE EVENTS & FUNCTIONS ═══")
+        for _, obj in pairs(ReplicatedStorage:GetDescendants()) do
+            if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
+                print("  [" .. obj.ClassName .. "] " .. obj:GetFullName())
+            end
+        end
+        print("═══ FIN ═══\n")
+        Notify("Remotes", "Listados en consola F9 📋")
+    end)
+    CreateButton(miscTab, "Print Workspace Tree", "🌳", Color3.fromRGB(80, 80, 100), function()
+        print("\n═══ WORKSPACE CHILDREN ═══")
+        for _, child in pairs(Workspace:GetChildren()) do
+            print("  [" .. child.ClassName .. "] " .. child.Name .. " (" .. #child:GetChildren() .. " hijos)")
+        end
+        print("═══ FIN ═══\n")
+        Notify("Workspace", "Árbol impreso en consola F9 📋")
+    end)
+
+    -- ===== SELECCIONAR TAB INICIAL =====
+    Tabs["Farm"].BackgroundColor3 = Theme.Accent
+    Tabs["Farm"].TextColor3 = Theme.Background
+    TabContents["Farm"].Visible = true
+    CurrentTab = "Farm"
+
+    -- ===== FUNCIONALIDAD DE BOTONES =====
+    local contentVisible = true
+    
+    closeBtn.MouseButton1Click:Connect(function()
+        -- Animación de cierre
+        local closeTween = TweenService:Create(MainFrame, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.In), {
+            Size = UDim2.new(0, 0, 0, 0),
+            Position = UDim2.new(0.5, 0, 0.5, 0),
+        })
+        closeTween:Play()
+        closeTween.Completed:Connect(function()
+            MainFrame.Visible = false
+        end)
+    end)
+
+    minimizeBtn.MouseButton1Click:Connect(function()
+        contentVisible = not contentVisible
+        ContentFrame.Visible = contentVisible
+        TabBar.Visible = contentVisible
+        
+        local targetSize = contentVisible and UDim2.new(0, 420, 0, 520) or UDim2.new(0, 420, 0, 57)
+        TweenService:Create(MainFrame, TweenInfo.new(0.3, Enum.EasingStyle.Quint), {
+            Size = targetSize
+        }):Play()
+    end)
+
+    -- Toggle con tecla
+    UserInputService.InputBegan:Connect(function(input, processed)
+        if processed then return end
+        if input.KeyCode == Enum.KeyCode.RightControl or input.KeyCode == Enum.KeyCode.F6 then
+            if MainFrame.Visible then
+                local closeTween = TweenService:Create(MainFrame, TweenInfo.new(0.2), {
+                    Size = UDim2.new(0, 0, 0, 0),
+                    Position = UDim2.new(0.5, 0, 0.5, 0),
+                })
+                closeTween:Play()
+                closeTween.Completed:Connect(function()
+                    MainFrame.Visible = false
+                end)
+            else
+                MainFrame.Visible = true
+                MainFrame.Size = UDim2.new(0, 0, 0, 0)
+                MainFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
+                TweenService:Create(MainFrame, TweenInfo.new(0.4, Enum.EasingStyle.Back), {
+                    Size = UDim2.new(0, 420, 0, 520),
+                    Position = UDim2.new(0.5, -210, 0.5, -260),
+                }):Play()
+            end
+        end
+    end)
+
+    -- Animación de entrada
+    MainFrame.Size = UDim2.new(0, 0, 0, 0)
+    MainFrame.Position = UDim2.new(0.5, 0, 0.5, 0)
+    MainFrame.Visible = true
+    
+    task.wait(0.1)
+    local openTween = TweenService:Create(MainFrame, TweenInfo.new(0.5, Enum.EasingStyle.Back), {
+        Size = UDim2.new(0, 420, 0, 520),
+        Position = UDim2.new(0.5, -210, 0.5, -260),
+    })
+    openTween:Play()
+
+    -- Footer info
+    local footer = Instance.new("TextLabel")
+    footer.Size = UDim2.new(1, 0, 0, 18)
+    footer.Position = UDim2.new(0, 0, 1, -20)
+    footer.BackgroundTransparency = 1
+    footer.Text = "⛏ Mundo Minero Hub X v2.0 | Toggle: F6 / RightCtrl"
+    footer.TextColor3 = Theme.TextDim
+    footer.TextSize = 10
+    footer.Font = Enum.Font.Gotham
+    footer.Parent = MainFrame
+
+    return ScreenGui
+end
+
+-- ===== ANTI AFK =====
+Player.Idled:Connect(function()
+    if Settings.AntiAFK then
+        VirtualUser:CaptureController()
+        VirtualUser:ClickButton2(Vector2.new())
+    end
+end)
+
+-- ===== INICIALIZACIÓN =====
+print([[
+╔═══════════════════════════════════════════════╗
+║                                               ║
+║      ⛏️  MUNDO MINERO HUB X v2.0  ⛏️          ║
+║                                               ║
+║      Script cargado exitosamente!             ║
+║      Toggle GUI: F6 o Right Ctrl              ║
+║                                               ║
+║      Features:                                ║
+║      • Auto Mine                              ║
+║      • Auto Sell                              ║
+║      • Auto Rebirth                           ║
+║      • Auto Collect                           ║
+║      • Speed/Noclip/Inf Jump                  ║
+║      • ESP Minerales                          ║
+║      • Teleports                              ║
+║      • Server Hop                             ║
+║      • Y mucho más...                         ║
+║                                               ║
+╚═══════════════════════════════════════════════╝
+]])
+
+-- Escanear juego
+task.spawn(ScanGame)
+
+-- Crear GUI
+task.wait(0.5)
+CreatePremiumGUI()
+
+-- Notificación de bienvenida
+task.wait(1)
+Notify("⛏ Mundo Minero Hub X", "Script cargado exitosamente! v2.0", 5)
